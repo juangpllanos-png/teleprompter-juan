@@ -1,0 +1,510 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>Teleprompter Juan</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Teleprompter Juan">
+<meta name="theme-color" content="#0E0F12">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-180.png">
+<link rel="manifest" href="manifest.webmanifest">
+<style>
+  /* Oscuro a propósito (como la app de Android): dorado = acciones principales, verde = grabar */
+  :root {
+    --gold: #F2C84B; --green: #3DDC84; --red: #E5484D;
+    --bg: #0E0F12; --card: #1B1D22; --input: #22252B;
+    --text: #F5F5F5; --muted: #9AA0A6; --glass: rgba(27, 29, 34, .86);
+    --line: rgba(242, 200, 75, .25);
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; margin: 0; background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif; }
+  body { overscroll-behavior: none; }
+  [hidden] { display: none !important; }
+
+  .view { min-height: 100%; display: flex; flex-direction: column; gap: 14px;
+    padding: calc(env(safe-area-inset-top, 0px) + 18px) max(18px, env(safe-area-inset-right, 0px))
+             calc(env(safe-area-inset-bottom, 0px) + 18px) max(18px, env(safe-area-inset-left, 0px)); }
+  h1 { color: var(--gold); font-size: 32px; margin: 0; font-weight: 800; letter-spacing: -.5px; }
+  h2 { color: var(--gold); font-size: 26px; margin: 0; font-weight: 800; }
+  .sub { color: var(--muted); margin: 2px 0 0; font-size: 17px; }
+
+  #list { display: flex; flex-direction: column; gap: 14px; flex: 1; }
+  .card { background: var(--card); border-radius: 18px; padding: 16px 18px; display: flex; flex-direction: column; gap: 6px; }
+  .card h3 { margin: 0; color: var(--gold); font-size: 21px; }
+  .card p { margin: 0 0 8px; color: var(--muted); font-size: 15px; display: -webkit-box;
+    -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .empty { color: var(--muted); text-align: center; font-size: 18px; padding: 32px 12px; }
+
+  .row { display: flex; gap: 12px; }
+  .row > * { flex: 1; }
+  button { font: inherit; border: 0; border-radius: 18px; min-height: 60px; font-size: 18px; font-weight: 700;
+    cursor: pointer; padding: 0 14px; touch-action: manipulation; }
+  button:focus-visible { outline: 3px solid var(--text); outline-offset: 2px; }
+  button:disabled { opacity: .5; }
+  .gold { background: var(--gold); color: #000; }
+  .green { background: var(--green); color: #000; }
+  .redbg { background: var(--red); color: #fff; }
+  .outline { background: transparent; color: var(--gold); border: 2px solid var(--gold); }
+  .ghost { background: transparent; color: var(--text); font-weight: 600; }
+  .danger { background: transparent; color: var(--red); font-weight: 600; }
+  .big { min-height: 72px; font-size: 20px; }
+
+  .topbar { display: flex; align-items: center; gap: 10px; }
+  .topbar .ghost { min-height: 48px; padding: 0 6px; color: var(--gold); }
+  input[type=text], textarea { font: inherit; font-size: 18px; color: var(--text); background: var(--input);
+    border: 1px solid var(--line); border-radius: 14px; padding: 16px; width: 100%; }
+  textarea { flex: 1; min-height: 260px; resize: none; line-height: 1.4; }
+  .confirm { background: var(--card); border: 1px solid var(--red); border-radius: 18px; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+  .confirm p { margin: 0; font-size: 17px; }
+
+  /* ---------- Pantalla de grabación ---------- */
+  .rec { position: fixed; inset: 0; padding: 0; gap: 0; background: #000; overflow: hidden; min-height: 0; }
+  #cam { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; transform: scaleX(-1); background: #000; }
+  #strip { position: absolute; top: 0; left: 50%; transform: translateX(-50%); height: 34%; overflow: hidden; }
+  #ptext { padding: calc(env(safe-area-inset-top, 0px) + 10px) 14px 0; font-weight: 800; line-height: 1.18;
+    text-align: center; white-space: pre-wrap; overflow-wrap: break-word; will-change: transform;
+    text-shadow: 0 1px 3px rgba(0, 0, 0, .6); }
+  #tap { position: absolute; inset: 0; }
+  #count { position: absolute; inset: 0; display: grid; place-items: center; font-size: 180px; font-weight: 900;
+    color: var(--gold); text-shadow: 0 0 30px rgba(0, 0, 0, .85); pointer-events: none; }
+  #count span { animation: pop .35s ease-out; }
+  @keyframes pop { from { transform: scale(1.7); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+  @media (prefers-reduced-motion: reduce) { #count span { animation: none; } }
+
+  #bottom { position: absolute; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; gap: 10px; pointer-events: none;
+    padding: 0 max(14px, env(safe-area-inset-right, 0px)) calc(env(safe-area-inset-bottom, 0px) + 16px) max(14px, env(safe-area-inset-left, 0px)); }
+  #bottom > * { pointer-events: auto; }
+  #bottom > .note { pointer-events: none; }
+  .note { text-align: center; font-size: 15px; text-shadow: 0 1px 6px rgba(0, 0, 0, .9); white-space: pre-line; }
+  #recBadge { color: var(--red); font-size: 20px; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .ctrl { display: flex; gap: 10px; align-items: center; }
+  .ctrl .side { flex: 1; min-height: 66px; background: var(--glass); color: var(--text); font-size: 15px; line-height: 1.2; }
+  .ctrl .side.goldtxt { color: var(--gold); }
+  #btnRecord { flex: 1.5; min-height: 78px; border-radius: 39px; font-size: 20px; }
+  #settings { background: var(--glass); border: 1px solid var(--line); border-radius: 22px; padding: 14px 18px; display: flex; flex-direction: column; gap: 2px; }
+  #settings label { font-weight: 700; font-size: 16px; margin-top: 4px; }
+  input[type=range] { width: 100%; height: 40px; accent-color: var(--gold); margin: 0; }
+  #btnClose { position: absolute; top: calc(env(safe-area-inset-top, 0px) + 8px); left: max(10px, env(safe-area-inset-left, 0px));
+    min-height: 48px; width: 48px; padding: 0; border-radius: 24px; background: var(--glass); color: var(--text); font-size: 22px; }
+
+  #done { position: absolute; left: max(16px, env(safe-area-inset-left, 0px)); right: max(16px, env(safe-area-inset-right, 0px));
+    top: 50%; transform: translateY(-50%); max-height: 92%; overflow: auto; background: var(--glass); border: 1px solid var(--line);
+    border-radius: 22px; padding: 20px; display: flex; flex-direction: column; gap: 10px; }
+  #done h2 { text-align: center; font-size: 22px; }
+  #done .hint { color: var(--muted); text-align: center; font-size: 15px; margin: 0 0 4px; }
+  #donePreview { width: 100%; max-height: 32vh; border-radius: 14px; background: #000; }
+
+  #toast { position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom, 0px) + 120px); transform: translateX(-50%);
+    background: var(--card); color: var(--text); border: 1px solid var(--line); padding: 12px 18px; border-radius: 14px;
+    font-size: 16px; max-width: 90%; text-align: center; z-index: 50; }
+</style>
+</head>
+<body>
+
+<!-- ===== Lista de guiones ===== -->
+<section id="vList" class="view">
+  <header>
+    <h1>Teleprompter Juan</h1>
+    <p class="sub">Tus guiones para TikTok</p>
+  </header>
+  <div id="list"></div>
+  <p id="empty" class="empty" hidden>Aún no tienes guiones.<br>Toca «Nuevo guion» y pega tu texto.</p>
+  <button id="btnNew" class="gold big">+&nbsp; Nuevo guion</button>
+</section>
+
+<!-- ===== Editor ===== -->
+<section id="vEdit" class="view" hidden>
+  <div class="topbar">
+    <button id="btnEditBack" class="ghost">‹ Guiones</button>
+  </div>
+  <h2 id="editTitle">Nuevo guion</h2>
+  <input id="inName" type="text" placeholder="Nombre del guion (ej: Oro hoy)" autocomplete="off" autocapitalize="sentences">
+  <button id="btnPaste" class="outline">📋&nbsp; Pegar texto copiado</button>
+  <textarea id="inText" placeholder="Pega aquí tu guion…" autocapitalize="sentences"></textarea>
+  <div class="row">
+    <button id="btnSave" class="gold" style="min-height:68px">💾&nbsp; Guardar</button>
+    <button id="btnEditRec" class="green" style="min-height:68px">🎬&nbsp; Grabar</button>
+  </div>
+  <button id="btnDelete" class="danger" hidden>🗑&nbsp; Eliminar guion</button>
+  <div id="delConfirm" class="confirm" hidden>
+    <p>¿Eliminar este guion? Se borrará de este teléfono.</p>
+    <div class="row">
+      <button id="btnDelNo" class="ghost">Cancelar</button>
+      <button id="btnDelYes" class="redbg">Eliminar</button>
+    </div>
+  </div>
+</section>
+
+<!-- ===== Grabación ===== -->
+<section id="vRec" class="view rec" hidden>
+  <video id="cam" playsinline muted autoplay></video>
+  <div id="strip"><div id="ptext"></div></div>
+  <div id="tap" aria-label="Pausar o reanudar el texto"></div>
+  <div id="count" hidden></div>
+
+  <div id="bottom">
+    <div id="settings" hidden>
+      <label for="rSpeed" id="lSpeed">Velocidad</label>
+      <input id="rSpeed" type="range" min="1" max="20" step="1">
+      <label for="rSize" id="lSize">Tamaño de letra</label>
+      <input id="rSize" type="range" min="18" max="60" step="1">
+      <label for="rWidth" id="lWidth">Ancho de la franja</label>
+      <input id="rWidth" type="range" min="40" max="100" step="1">
+      <label for="rOpacity" id="lOpacity">Opacidad del fondo</label>
+      <input id="rOpacity" type="range" min="0" max="100" step="1">
+    </div>
+    <div id="recBadge" class="note" hidden>● REC 00:00</div>
+    <div id="status" class="note">Preparando cámara…</div>
+    <div class="ctrl">
+      <button id="btnBack" class="side">⏪<br>Atrás</button>
+      <button id="btnRecord" class="green">● GRABAR</button>
+      <button id="btnSet" class="side goldtxt">⚙<br>Ajustes</button>
+    </div>
+  </div>
+
+  <button id="btnClose" aria-label="Volver a mis guiones">✕</button>
+
+  <div id="done" hidden>
+    <h2>✅ ¡Video listo!</h2>
+    <p class="hint">Toca <b>Guardar / Compartir</b> y elige <b>«Guardar video»</b> para mandarlo a Fotos, o Drive, WhatsApp o TikTok.</p>
+    <video id="donePreview" playsinline controls></video>
+    <button id="btnShare" class="green" style="min-height:70px">📤&nbsp; Guardar / Compartir</button>
+    <button id="btnDownload" class="outline">⬇&nbsp; Descargar archivo</button>
+    <button id="btnAgain" class="gold">🎬&nbsp; Grabar otra toma</button>
+    <button id="btnExit" class="ghost">←&nbsp; Volver a mis guiones</button>
+  </div>
+</section>
+
+<div id="toast" hidden></div>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+
+  // ---------- Almacenamiento local (en este teléfono) ----------
+  const store = {
+    get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+  };
+  const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+
+  let scripts = store.get('tpj.scripts', null);
+  if (!Array.isArray(scripts)) {
+    scripts = [{
+      id: uid(), updated: Date.now(), name: 'Ejemplo (bórralo cuando quieras)',
+      text: 'Gancho: este es un guion de ejemplo para probar la app.\n\n' +
+        'Desarrollo: aquí va lo que vas a contar sobre el oro y el trading. ' +
+        'Toca la pantalla para pausar el texto y vuelve a tocar para seguir. ' +
+        'Si te trabas, usa el botón Atrás para retroceder unas líneas.\n\n' +
+        'Cierre: sígueme para más análisis del oro cada semana.'
+    }];
+    store.set('tpj.scripts', scripts);
+  }
+  const saveScripts = () => store.set('tpj.scripts', scripts);
+  const findScript = (id) => scripts.find((s) => s.id === id);
+
+  let toastTimer = 0;
+  function toast(msg) {
+    const t = $('toast'); t.textContent = msg; t.hidden = false;
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, 2600);
+  }
+
+  function show(v) {
+    for (const s of ['vList', 'vEdit', 'vRec']) $(s).hidden = s !== v;
+    window.scrollTo(0, 0);
+  }
+
+  // ---------- Lista ----------
+  function renderList() {
+    const list = $('list'); list.textContent = '';
+    const sorted = [...scripts].sort((a, b) => b.updated - a.updated);
+    $('empty').hidden = sorted.length > 0;
+    for (const s of sorted) {
+      const card = document.createElement('div'); card.className = 'card';
+      const h = document.createElement('h3'); h.textContent = s.name || 'Guion sin nombre';
+      const p = document.createElement('p'); p.textContent = s.text.replace(/\n+/g, ' ');
+      const row = document.createElement('div'); row.className = 'row';
+      const e = document.createElement('button'); e.className = 'outline'; e.textContent = '✏️  Editar';
+      e.onclick = () => openEditor(s.id);
+      const r = document.createElement('button'); r.className = 'green'; r.textContent = '🎬  Grabar';
+      r.onclick = () => openRec(s.id);
+      row.append(e, r); card.append(h, p, row); list.append(card);
+    }
+  }
+  $('btnNew').onclick = () => openEditor(null);
+
+  // ---------- Editor ----------
+  let editId = null;
+  function openEditor(id) {
+    editId = id;
+    const s = id ? findScript(id) : null;
+    $('editTitle').textContent = s ? 'Editar guion' : 'Nuevo guion';
+    $('inName').value = s ? s.name : '';
+    $('inText').value = s ? s.text : '';
+    $('btnDelete').hidden = !s; $('delConfirm').hidden = true;
+    show('vEdit');
+  }
+  function saveEditor(silent) {
+    const text = $('inText').value.trim();
+    if (!text) { if (!silent) toast('Primero pega o escribe tu guion'); return false; }
+    const name = $('inName').value.trim() || 'Guion sin nombre';
+    let s = editId ? findScript(editId) : null;
+    if (s) { s.name = name; s.text = text; s.updated = Date.now(); }
+    else { s = { id: uid(), name, text, updated: Date.now() }; scripts.push(s); editId = s.id; }
+    saveScripts();
+    $('editTitle').textContent = 'Editar guion'; $('btnDelete').hidden = false;
+    return true;
+  }
+  $('btnSave').onclick = () => { if (saveEditor(false)) toast('Guion guardado ✅'); };
+  $('btnEditRec').onclick = () => { if (saveEditor(false)) openRec(editId); };
+  $('btnEditBack').onclick = () => { saveEditor(true); renderList(); show('vList'); };
+  $('btnDelete').onclick = () => { $('delConfirm').hidden = false; };
+  $('btnDelNo').onclick = () => { $('delConfirm').hidden = true; };
+  $('btnDelYes').onclick = () => {
+    scripts = scripts.filter((s) => s.id !== editId); saveScripts();
+    editId = null; renderList(); show('vList'); toast('Guion eliminado');
+  };
+  $('btnPaste').onclick = async () => {
+    try {
+      const t = await navigator.clipboard.readText();
+      if (!t || !t.trim()) { toast('No hay texto copiado'); return; }
+      const ta = $('inText');
+      if (!ta.value.trim()) ta.value = t;
+      else ta.setRangeText(t, ta.selectionStart, ta.selectionEnd, 'end');
+    } catch (e) {
+      toast('Mantén presionado el cuadro de texto y elige «Pegar»');
+      $('inText').focus();
+    }
+  };
+
+  // ---------- Ajustes del teleprompter ----------
+  const set = Object.assign({ speed: 3, size: 30, width: 75, opacity: 60 }, store.get('tpj.settings', {}));
+  const ranges = { rSpeed: 'speed', rSize: 'size', rWidth: 'width', rOpacity: 'opacity' };
+  for (const [id, key] of Object.entries(ranges)) {
+    $(id).value = set[key];
+    $(id).addEventListener('input', () => { set[key] = Number($(id).value); store.set('tpj.settings', set); applySettings(); });
+  }
+  function applySettings() {
+    const strip = $('strip'), pt = $('ptext');
+    strip.style.width = set.width + '%';
+    strip.style.background = `rgba(0,0,0,${set.opacity / 100})`;
+    pt.style.fontSize = set.size + 'px';
+    // Relleno abajo = alto de la franja, para que la última línea pueda subir hasta arriba
+    pt.style.paddingBottom = strip.clientHeight + 'px';
+    $('lSpeed').textContent = `Velocidad: ${set.speed}`;
+    $('lSize').textContent = `Tamaño de letra: ${set.size}`;
+    $('lWidth').textContent = `Ancho de la franja: ${set.width}%`;
+    $('lOpacity').textContent = `Opacidad del fondo: ${set.opacity}%`;
+    offset = Math.min(offset, maxOffset()); paint();
+  }
+  window.addEventListener('resize', () => { if (!$('vRec').hidden) applySettings(); });
+
+  // ---------- Desplazamiento del texto ----------
+  let scrolling = false, offset = 0, lastT = 0, raf = 0, counting = false, countTimers = [];
+  const maxOffset = () => Math.max(0, $('ptext').offsetHeight - $('strip').clientHeight);
+  const paint = () => { $('ptext').style.transform = `translateY(${-offset}px)`; };
+  function frame(t) {
+    if (!scrolling) return;
+    if (lastT) {
+      offset += set.speed * 10 * (t - lastT) / 1000;
+      const m = maxOffset();
+      if (offset >= m) { offset = m; paint(); setScrolling(false); return; }
+      paint();
+    }
+    lastT = t; raf = requestAnimationFrame(frame);
+  }
+  function setScrolling(on) {
+    scrolling = on; lastT = 0; cancelAnimationFrame(raf);
+    if (on) { if (offset >= maxOffset()) offset = 0; raf = requestAnimationFrame(frame); }
+    updateUI();
+  }
+  function resetText() { setScrolling(false); offset = 0; paint(); }
+  $('tap').onclick = () => {
+    if (counting || !$('done').hidden) return;
+    if (!$('settings').hidden) { $('settings').hidden = true; return; }
+    setScrolling(!scrolling);
+  };
+  $('btnBack').onclick = () => {
+    offset = Math.max(0, offset - set.size * 1.18 * 3); paint();
+  };
+  $('btnSet').onclick = () => { $('settings').hidden = !$('settings').hidden; };
+
+  // ---------- Cámara ----------
+  let stream = null, quality = '', wakeLock = null;
+  async function startCam() {
+    if (stream && stream.getVideoTracks().some((t) => t.readyState === 'live')) return;
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      setStatus('Este navegador no deja usar la cámara aquí. Abre la app desde su enlace https en Safari.'); return;
+    }
+    setStatus('Pidiendo permiso de cámara y micrófono…');
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: 'user', width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } },
+        audio: { echoCancellation: true, noiseSuppression: true }
+      });
+    } catch (e) {
+      try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: true }); }
+      catch (e2) {
+        stream = null;
+        setStatus('No pude abrir la cámara.\nEn el iPhone: Ajustes › Safari › Cámara y Micrófono › «Permitir».');
+        return;
+      }
+    }
+    const cam = $('cam'); cam.srcObject = stream;
+    try { await cam.play(); } catch (e) {}
+    const st = stream.getVideoTracks()[0].getSettings();
+    const short = Math.min(st.width || 0, st.height || 0);
+    quality = short >= 2160 ? '4K' : short >= 1080 ? '1080p' : short >= 720 ? '720p' : short ? short + 'p' : '';
+    updateUI();
+  }
+  function stopCam() {
+    if (stream) stream.getTracks().forEach((t) => t.stop());
+    stream = null; $('cam').srcObject = null;
+  }
+  async function requestWake() {
+    try { if ('wakeLock' in navigator) wakeLock = await navigator.wakeLock.request('screen'); } catch (e) {}
+  }
+  function releaseWake() { try { wakeLock && wakeLock.release(); } catch (e) {} wakeLock = null; }
+
+  // ---------- Grabación ----------
+  let rec = null, chunks = [], recStart = 0, timer = 0, lastBlob = null, lastName = '', previewUrl = '';
+  function pickMime() {
+    if (!window.MediaRecorder || !MediaRecorder.isTypeSupported) return '';
+    return ['video/mp4;codecs=avc1,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm']
+      .find((m) => MediaRecorder.isTypeSupported(m)) || '';
+  }
+  function stamp() {
+    const d = new Date(), p = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
+  }
+  function startCountdown() {
+    if (!stream) { toast('La cámara aún no está lista'); startCam(); return; }
+    if (!window.MediaRecorder) { toast('Este navegador no puede grabar video'); return; }
+    counting = true; resetText(); $('settings').hidden = true;
+    const c = $('count'); c.hidden = false;
+    [3, 2, 1].forEach((n, i) => countTimers.push(setTimeout(() => {
+      c.textContent = ''; const s = document.createElement('span'); s.textContent = n; c.append(s);
+    }, i * 1000)));
+    countTimers.push(setTimeout(() => { c.hidden = true; counting = false; startRecording(); }, 3000));
+    updateUI();
+  }
+  function cancelCountdown() {
+    countTimers.forEach(clearTimeout); countTimers = []; counting = false; $('count').hidden = true; updateUI();
+  }
+  function startRecording() {
+    chunks = [];
+    const mime = pickMime();
+    const opts = { videoBitsPerSecond: 12000000, audioBitsPerSecond: 128000 };
+    if (mime) opts.mimeType = mime;
+    try { rec = new MediaRecorder(stream, opts); } catch (e) { rec = new MediaRecorder(stream); }
+    rec.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
+    rec.onstop = finishRecording;
+    rec.start(1000);
+    recStart = Date.now();
+    timer = setInterval(tick, 250); tick();
+    setScrolling(true);
+  }
+  function tick() {
+    const s = Math.floor((Date.now() - recStart) / 1000);
+    $('recBadge').textContent = `● REC ${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+  }
+  function stopRecording() {
+    if (!rec) return;
+    $('btnRecord').disabled = true; $('btnRecord').textContent = 'Guardando…';
+    try { rec.stop(); } catch (e) { finishRecording(); }
+  }
+  function finishRecording() {
+    clearInterval(timer);
+    const type = ((rec && rec.mimeType) || pickMime() || 'video/mp4').split(';')[0];
+    rec = null; setScrolling(false);
+    if (!chunks.length) { toast('No se grabó nada. Intenta grabar un poco más largo.'); updateUI(); return; }
+    lastBlob = new Blob(chunks, { type });
+    lastName = `Teleprompter_${stamp()}.${type.includes('webm') ? 'webm' : 'mp4'}`;
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    previewUrl = URL.createObjectURL(lastBlob);
+    $('donePreview').src = previewUrl;
+    $('done').hidden = false; $('bottom').hidden = true; $('btnClose').hidden = true;
+    updateUI();
+  }
+  $('btnRecord').onclick = () => { if (rec) stopRecording(); else if (counting) cancelCountdown(); else startCountdown(); };
+
+  async function shareVideo() {
+    if (!lastBlob) return;
+    const file = new File([lastBlob], lastName, { type: lastBlob.type });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      try { await navigator.share({ files: [file] }); }
+      catch (e) { if (e.name !== 'AbortError') toast('No se pudo compartir. Usa «Descargar archivo».'); }
+    } else {
+      downloadVideo();
+    }
+  }
+  function downloadVideo() {
+    if (!lastBlob) return;
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(lastBlob); a.download = lastName;
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    toast('Descargando ' + lastName);
+  }
+  $('btnShare').onclick = shareVideo;
+  $('btnDownload').onclick = downloadVideo;
+  $('btnAgain').onclick = () => {
+    $('done').hidden = true; $('bottom').hidden = false; $('btnClose').hidden = false;
+    $('donePreview').pause(); resetText(); startCam();
+  };
+  $('btnExit').onclick = closeRec;
+  $('btnClose').onclick = closeRec;
+
+  // ---------- Abrir / cerrar grabación ----------
+  async function openRec(id) {
+    const s = findScript(id); if (!s) return;
+    $('ptext').textContent = s.text;
+    $('done').hidden = true; $('bottom').hidden = false; $('btnClose').hidden = false; $('settings').hidden = true;
+    show('vRec'); applySettings(); resetText(); updateUI();
+    requestWake();
+    await startCam();
+  }
+  function closeRec() {
+    if (rec) { stopRecording(); return; }
+    cancelCountdown(); resetText(); stopCam(); releaseWake();
+    $('donePreview').pause(); renderList(); show('vList');
+  }
+  document.addEventListener('visibilitychange', () => {
+    if ($('vRec').hidden) return;
+    if (document.hidden) { if (rec) stopRecording(); else if (counting) cancelCountdown(); }
+    else { requestWake(); if ($('done').hidden) startCam(); }
+  });
+
+  // ---------- Estado en pantalla ----------
+  function setStatus(t) { $('status').textContent = t; }
+  function updateUI() {
+    const b = $('btnRecord');
+    b.disabled = false;
+    if (rec) { b.textContent = '■ DETENER'; b.className = 'redbg'; }
+    else if (counting) { b.textContent = '✕ Cancelar'; b.className = 'gold'; }
+    else { b.textContent = '● GRABAR'; b.className = 'green'; }
+    $('recBadge').hidden = !rec;
+    $('btnClose').hidden = !!rec || counting || !$('done').hidden;
+    if (!stream && !rec) return;
+    const q = quality ? `Cámara frontal · ${quality}` : 'Cámara frontal';
+    setStatus(counting ? 'Prepárate…'
+      : scrolling ? '▶ Texto en marcha · toca la pantalla para pausar'
+      : rec ? '⏸ Texto en pausa · toca la pantalla para seguir'
+      : `${q}\nToca la pantalla para probar el texto`);
+  }
+
+  renderList();
+
+  if ('serviceWorker' in navigator && location.protocol === 'https:') {
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+  }
+})();
+</script>
+</body>
+</html>
